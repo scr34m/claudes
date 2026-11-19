@@ -331,15 +331,15 @@ struct QuickBar: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            key("esc", help: "Megszakítás / vissza") { $0.sendKeys("\u{1b}") }
-            key("⇧tab  mód", help: "Mód váltás (normál / auto-accept / plan)") { $0.sendKeys("\u{1b}[Z") }
-            Hairline(vertical: true).frame(height: 14).padding(.horizontal, 6)
             command("/clear", help: "Új beszélgetés")
             command("/compact", help: "Kontextus tömörítése")
             command("/model", help: "Modell választás")
             command("/effort", help: "Gondolkodási szint")
             command("/resume", help: "Korábbi session folytatása")
             command("/remote-control", label: "/remote", help: "Remote Control bekapcsolása: claude.ai / mobil appból elérhető")
+            Hairline(vertical: true).frame(height: 14).padding(.horizontal, 6)
+            key("esc", help: "Megszakítás / vissza") { $0.sendKeys("\u{1b}") }
+            key("⇧tab  mód", help: "Mód váltás (normál / auto-accept / plan)") { $0.sendKeys("\u{1b}[Z") }
             Spacer(minLength: 12)
             if let folder = tab?.folder {
                 icon("folder", help: "Mappa megnyitása Finderben") {
