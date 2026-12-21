@@ -4,7 +4,11 @@ import SwiftTerm
 struct RecentFolder: Codable, Identifiable, Hashable {
     var path: String
     var lastOpened: Date
-    var id: String { path }
+    /// Config folder it was last opened with; nil: the default.
+    var profilePath: String?
+    var profile: Profile { Profile(path: profilePath) }
+    /// One entry per folder and profile, so a folder opened with two accounts shows twice.
+    var id: String { path + "|" + (profilePath ?? "") }
     var name: String { URL(fileURLWithPath: path).lastPathComponent }
     var exists: Bool { FileManager.default.fileExists(atPath: path) }
 }
@@ -14,6 +18,7 @@ private struct SavedState: Codable {
         var folder: String
         var sessionID: String?
         var remote: Bool?
+        var profile: String?
     }
     var tabs: [Tab] = []
     var selectedIndex: Int?
@@ -21,6 +26,8 @@ private struct SavedState: Codable {
     var fontSize: Double = 14
     var sidebarVisible = true
     var remoteByDefault = false
+    var profileFolders: [String]?
+    var defaultProfile: String?
 }
 
 @Observable
@@ -35,6 +42,11 @@ final class AppState {
     var fontSize: CGFloat = AppState.defaultFontSize
     var sidebarVisible = true
     var remoteByDefault = false
+    /// Profile used when opening a folder from the open panel or by drop.
+    var defaultProfile = Profile.standard
+    var profiles: [Profile] = [.standard]
+    /// Config folders added by hand (the ~/.claude-* ones are found by themselves).
+    private var profileFolders: [String] = []
 
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var keyMonitor: Any?
@@ -57,8 +69,9 @@ final class AppState {
         select(tab)
     }
 
-    /// Opens a folder in the given empty tab, the selected empty tab, or a new tab.
-    func open(folder: String, in target: TerminalTab? = nil, resume: String? = nil) {
+    /// Opens a folder in the given empty tab, the selected empty tab, or a new tab,
+    /// with the given profile or the default one.
+    func open(folder: String, in target: TerminalTab? = nil, resume: String? = nil, profile: Profile? = nil) {
         let tab: TerminalTab
         if let target, target.folder == nil {
             tab = target
@@ -70,21 +83,22 @@ final class AppState {
         }
         tab.folder = folder
         tab.remote = remoteByDefault
+        tab.profile = profile ?? defaultProfile
         tab.start(resume: resume, fontSize: fontSize)
-        touchRecent(folder)
+        touchRecent(folder, profile: tab.profile)
         select(tab)
         save()
     }
 
     /// Switches to the tab already showing that session, or resumes it in a new tab.
-    func openSession(_ session: String, folder: String) {
-        if let tab = tabs.first(where: { $0.sessionID == session && $0.running }) {
+    func openSession(_ session: String, folder: String, profile: Profile) {
+        if let tab = tabs.first(where: { $0.sessionID == session && $0.profile == profile && $0.running }) {
             select(tab)
             return
         }
         let tab = TerminalTab()
         tabs.append(tab)
-        open(folder: folder, in: tab, resume: session)
+        open(folder: folder, in: tab, resume: session, profile: profile)
     }
 
     func select(_ tab: TerminalTab) {
@@ -122,6 +136,46 @@ final class AppState {
         save()
     }
 
+    // MARK: Profiles
+
+    func refreshProfiles() {
+        profiles = Profile.discover(extra: profileFolders)
+        if !profiles.contains(defaultProfile) { defaultProfile = .standard }
+    }
+
+    func setDefaultProfile(_ profile: Profile) {
+        defaultProfile = profile
+        save()
+    }
+
+    /// Lets the user pick a config folder that is not named ~/.claude-*.
+    func addProfileFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.showsHiddenFiles = true
+        panel.directoryURL = Paths.home
+        panel.message = "Válaszd ki a Claude config mappát (CLAUDE_CONFIG_DIR)"
+        panel.prompt = "Hozzáadás"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let profile = Profile(path: url.path)
+        if let path = profile.path, !profileFolders.contains(path) { profileFolders.append(path) }
+        refreshProfiles()
+        defaultProfile = profile
+        save()
+    }
+
+    func removeProfileFolder(_ profile: Profile) {
+        profileFolders.removeAll { $0 == profile.path }
+        refreshProfiles()
+        save()
+    }
+
+    func isCustomProfile(_ profile: Profile) -> Bool {
+        profile.path.map(profileFolders.contains) ?? false
+    }
+
     func chooseFolder(for tab: TerminalTab? = nil) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -140,14 +194,14 @@ final class AppState {
 
     // MARK: Recents
 
-    private func touchRecent(_ folder: String) {
-        recents.removeAll { $0.path == folder }
-        recents.insert(RecentFolder(path: folder, lastOpened: Date()), at: 0)
+    private func touchRecent(_ folder: String, profile: Profile) {
+        recents.removeAll { $0.path == folder && $0.profilePath == profile.path }
+        recents.insert(RecentFolder(path: folder, lastOpened: Date(), profilePath: profile.path), at: 0)
         if recents.count > Self.maxRecents { recents.removeLast(recents.count - Self.maxRecents) }
     }
 
     func removeRecent(_ recent: RecentFolder) {
-        recents.removeAll { $0.path == recent.path }
+        recents.removeAll { $0.id == recent.id }
         save()
     }
 
@@ -214,7 +268,7 @@ final class AppState {
     func save() {
         var state = SavedState()
         state.tabs = tabs.compactMap { tab in
-            tab.folder.map { SavedState.Tab(folder: $0, sessionID: tab.sessionID, remote: tab.remote) }
+            tab.folder.map { SavedState.Tab(folder: $0, sessionID: tab.sessionID, remote: tab.remote, profile: tab.profile.path) }
         }
         let openTabs = tabs.filter { $0.folder != nil }
         state.selectedIndex = openTabs.firstIndex { $0.id == selectedID }
@@ -222,6 +276,8 @@ final class AppState {
         state.fontSize = fontSize
         state.sidebarVisible = sidebarVisible
         state.remoteByDefault = remoteByDefault
+        state.profileFolders = profileFolders
+        state.defaultProfile = defaultProfile.path
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -235,15 +291,20 @@ final class AppState {
         decoder.dateDecodingStrategy = .iso8601
         guard let data = try? Data(contentsOf: Paths.stateFile), let state = try? decoder.decode(SavedState.self, from: data) else {
             recents = Self.importCaudexRecents()
+            refreshProfiles()
             return
         }
         recents = state.recents
         fontSize = state.fontSize
         sidebarVisible = state.sidebarVisible
         remoteByDefault = state.remoteByDefault
+        profileFolders = state.profileFolders ?? []
+        defaultProfile = Profile(path: state.defaultProfile)
+        refreshProfiles()
         for saved in state.tabs where FileManager.default.fileExists(atPath: saved.folder) {
             let tab = TerminalTab(folder: saved.folder)
             tab.remote = saved.remote ?? false
+            tab.profile = Profile(path: saved.profile)
             tab.start(resume: saved.sessionID, fontSize: fontSize)
             tabs.append(tab)
         }

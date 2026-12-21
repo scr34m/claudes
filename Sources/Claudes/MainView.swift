@@ -257,6 +257,12 @@ private struct TabButton: View {
             Text(tab.title)
                 .lineLimit(1)
                 .foregroundStyle(selected ? Theme.text : hovering ? Theme.text.opacity(0.8) : Theme.secondary)
+            if !tab.profile.isStandard {
+                Text(tab.profile.name)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.tertiary)
+                    .lineLimit(1)
+            }
             Spacer(minLength: 0)
             Button {
                 state.close(tab)
@@ -288,7 +294,7 @@ private struct TabButton: View {
         .contentShape(Rectangle())
         .onTapGesture { state.select(tab) }
         .onHover { hovering = $0 }
-        .help(tab.folder ?? "")
+        .help(tab.folder.map { "\($0)\nProfil: \(tab.profile.name) (\(tab.profile.displayPath))" } ?? "")
         .contextMenu {
             if let folder = tab.folder {
                 Button("Megnyitás Finderben") { NSWorkspace.shared.open(URL(fileURLWithPath: folder)) }

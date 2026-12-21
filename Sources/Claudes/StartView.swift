@@ -24,6 +24,7 @@ struct StartView: View {
                         .foregroundStyle(Theme.secondary)
                 }
                 Spacer()
+                ProfileMenu()
                 Button {
                     state.chooseFolder(for: tab)
                 } label: {
@@ -60,7 +61,9 @@ struct StartView: View {
                         LazyVStack(spacing: 0) {
                             ForEach(Array(state.recents.enumerated()), id: \.element.id) { index, recent in
                                 if index > 0 { Hairline().padding(.leading, 46) }
-                                RecentRow(recent: recent) { state.open(folder: recent.path, in: tab) }
+                                RecentRow(recent: recent) { profile in
+                                    state.open(folder: recent.path, in: tab, profile: profile ?? recent.profile)
+                                }
                             }
                         }
                         .padding(4)
@@ -85,6 +88,7 @@ struct StartView: View {
         }
         .padding(.horizontal, 32)
         .padding(.vertical, 36)
+        .onAppear { state.refreshProfiles() }
         .frame(maxWidth: 720, maxHeight: .infinity, alignment: .top)
         .frame(maxWidth: .infinity)
         .overlay {
@@ -111,7 +115,8 @@ struct StartView: View {
 private struct RecentRow: View {
     @Environment(AppState.self) private var state
     let recent: RecentFolder
-    let open: () -> Void
+    /// nil: the profile the folder was last opened with.
+    let open: (Profile?) -> Void
     @State private var hovering = false
 
     var body: some View {
@@ -130,6 +135,9 @@ private struct RecentRow: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: 12)
+            if state.profiles.count > 1 || !recent.profile.isStandard {
+                ProfileBadge(profile: recent.profile)
+            }
             Text(recent.lastOpened, format: .relative(presentation: .named))
                 .font(.system(size: 12.5))
                 .foregroundStyle(Theme.tertiary)
@@ -152,13 +160,70 @@ private struct RecentRow: View {
         .background(RoundedRectangle(cornerRadius: 7).fill(hovering ? Theme.hover : .clear))
         .contentShape(Rectangle())
         .opacity(recent.exists ? 1 : 0.45)
-        .onTapGesture { if recent.exists { open() } }
+        .onTapGesture { if recent.exists { open(nil) } }
         .onHover { hovering = $0 }
         .contextMenu {
-            Button("Megnyitás") { open() }.disabled(!recent.exists)
+            Button("Megnyitás") { open(nil) }.disabled(!recent.exists)
+            if state.profiles.count > 1 {
+                Menu("Megnyitás profillal") {
+                    ForEach(state.profiles) { profile in
+                        Button(profile.name + (profile == recent.profile ? "  ✓" : "")) { open(profile) }
+                    }
+                }
+                .disabled(!recent.exists)
+            }
             Button("Megnyitás Finderben") { NSWorkspace.shared.open(URL(fileURLWithPath: recent.path)) }.disabled(!recent.exists)
             Divider()
             Button("Törlés a listából") { state.removeRecent(recent) }
         }
+    }
+}
+
+/// Picks the Claude config folder (account) new folders are opened with.
+private struct ProfileMenu: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        Menu {
+            Section("Megnyitás ezzel a profillal") {
+                ForEach(state.profiles) { profile in
+                    Toggle(isOn: Binding(get: { state.defaultProfile == profile }, set: { _ in state.setDefaultProfile(profile) })) {
+                        Text(profile.name)
+                        Text(profile.displayPath)
+                    }
+                }
+            }
+            Divider()
+            Button("Config mappa hozzáadása…") { state.addProfileFolder() }
+            let custom = state.profiles.filter(state.isCustomProfile)
+            if !custom.isEmpty {
+                Menu("Eltávolítás a listából") {
+                    ForEach(custom) { profile in
+                        Button(profile.name) { state.removeProfileFolder(profile) }
+                    }
+                }
+            }
+        } label: {
+            Label(state.defaultProfile.name, systemImage: "person.crop.circle")
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .font(.system(size: 13.5))
+        .help("Claude profil (CLAUDE_CONFIG_DIR): \(state.defaultProfile.displayPath)")
+    }
+}
+
+struct ProfileBadge: View {
+    let profile: Profile
+
+    var body: some View {
+        Text(profile.name)
+            .font(.system(size: 11.5, weight: .medium))
+            .foregroundStyle(Theme.secondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(Theme.raised))
+            .overlay(Capsule().stroke(Theme.border))
+            .help(profile.displayPath)
     }
 }

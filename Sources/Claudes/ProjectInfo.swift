@@ -11,8 +11,8 @@ enum SessionStore {
     private static var cache: [String: (Date, SessionInfo?)] = [:]
     private static let lock = NSLock()
 
-    static func sessions(folder: String, limit: Int = 100) -> [SessionInfo] {
-        let dir = Paths.projectDir(for: folder)
+    static func sessions(folder: String, profile: Profile, limit: Int = 100) -> [SessionInfo] {
+        let dir = Paths.projectDir(for: folder, profile: profile)
         let keys: [URLResourceKey] = [.contentModificationDateKey]
         guard let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys) else { return [] }
         let dated = files
@@ -101,11 +101,11 @@ struct ProjectConfig {
     var agents: [Entry] = []
     var plugins: [Entry] = []
 
-    static func load(folder: String) -> ProjectConfig {
+    static func load(folder: String, profile: Profile) -> ProjectConfig {
         var config = ProjectConfig()
         let project = URL(fileURLWithPath: folder)
         let settingsFiles: [(String, URL)] = [
-            ("user", Paths.claudeDir.appendingPathComponent("settings.json")),
+            ("user", profile.configDir.appendingPathComponent("settings.json")),
             ("project", project.appendingPathComponent(".claude/settings.json")),
             ("local", project.appendingPathComponent(".claude/settings.local.json")),
         ]
@@ -141,7 +141,7 @@ struct ProjectConfig {
             }
         }
 
-        let claudeJSON = Paths.home.appendingPathComponent(".claude.json")
+        let claudeJSON = profile.claudeJSON
         if let json = readJSON(claudeJSON) {
             addServers(json["mcpServers"], scope: "user", file: claudeJSON, to: &config)
             if let projects = json["projects"] as? [String: Any], let entry = projects[folder] as? [String: Any] {
@@ -153,7 +153,7 @@ struct ProjectConfig {
             addServers(json["mcpServers"], scope: "project", file: mcpJSON, to: &config)
         }
 
-        for (scope, base) in [("user", Paths.claudeDir), ("project", project.appendingPathComponent(".claude"))] {
+        for (scope, base) in [("user", profile.configDir), ("project", project.appendingPathComponent(".claude"))] {
             let skillsDir = base.appendingPathComponent("skills")
             for dir in list(skillsDir) where FileManager.default.fileExists(atPath: dir.appendingPathComponent("SKILL.md").path) {
                 let file = dir.appendingPathComponent("SKILL.md")

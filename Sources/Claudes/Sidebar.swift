@@ -23,7 +23,7 @@ struct Sidebar: View {
             if let tab, let folder = tab.folder {
                 switch page {
                 case .sessions: SessionList(tab: tab, folder: folder)
-                case .config: ConfigList(folder: folder)
+                case .config: ConfigList(folder: folder, profile: tab.profile)
                 }
             } else {
                 Text("Nincs megnyitott mappa")
@@ -71,7 +71,7 @@ private struct SessionList: View {
             LazyVStack(alignment: .leading, spacing: 1) {
                 ForEach(sessions) { session in
                     SessionRow(session: session, current: session.id == tab.sessionID, open: openTabs.contains(session.id)) {
-                        state.openSession(session.id, folder: folder)
+                        state.openSession(session.id, folder: folder, profile: tab.profile)
                     }
                 }
                 if sessions.isEmpty {
@@ -85,9 +85,9 @@ private struct SessionList: View {
         }
         .scrollIndicators(.never)
         // Reload when the folder changes, a new session starts or a turn ends.
-        .task(id: "\(folder)|\(tab.sessionID ?? "")|\(tab.activity == .working)") {
-            let folder = folder
-            sessions = await Task.detached { SessionStore.sessions(folder: folder) }.value
+        .task(id: "\(folder)|\(tab.profile.id)|\(tab.sessionID ?? "")|\(tab.activity == .working)") {
+            let folder = folder, profile = tab.profile
+            sessions = await Task.detached { SessionStore.sessions(folder: folder, profile: profile) }.value
         }
     }
 
@@ -138,6 +138,7 @@ private struct SessionRow: View {
 
 private struct ConfigList: View {
     let folder: String
+    let profile: Profile
     @State private var config = ProjectConfig()
     @State private var expanded: Set<String> = ["MCP", "Hookok"]
 
@@ -154,9 +155,9 @@ private struct ConfigList: View {
             .padding(6)
         }
         .scrollIndicators(.never)
-        .task(id: folder) {
-            let folder = folder
-            config = await Task.detached { ProjectConfig.load(folder: folder) }.value
+        .task(id: "\(folder)|\(profile.id)") {
+            let folder = folder, profile = profile
+            config = await Task.detached { ProjectConfig.load(folder: folder, profile: profile) }.value
         }
     }
 

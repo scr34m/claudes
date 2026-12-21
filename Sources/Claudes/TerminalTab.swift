@@ -49,6 +49,7 @@ final class TerminalTab: NSObject, Identifiable {
     var folder: String?
     var sessionID: String?
     var remote = false
+    var profile = Profile.standard
     var status: ClaudeStatus?
     var activity: Activity = .idle
     var unread = false
@@ -90,14 +91,14 @@ final class TerminalTab: NSObject, Identifiable {
         view.processDelegate = self
 
         var resumeID = resume
-        if let id = resume, !FileManager.default.fileExists(atPath: Paths.transcript(folder: folder, session: id).path) {
+        if let id = resume, !FileManager.default.fileExists(atPath: Paths.transcript(folder: folder, session: id, profile: profile).path) {
             resumeID = nil
         }
         let command = ClaudeLauncher.command(resume: resumeID, remoteName: remote ? title : nil)
         view.startProcess(
             executable: ClaudeLauncher.loginShell,
             args: ["-l", "-c", command],
-            environment: ClaudeLauncher.environment(tabID: id.uuidString),
+            environment: ClaudeLauncher.environment(tabID: id.uuidString, profile: profile),
             currentDirectory: folder
         )
         terminal = view
